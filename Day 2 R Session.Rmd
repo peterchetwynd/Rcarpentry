@@ -1,0 +1,179 @@
+---
+title: "Day 2 R session"
+author: "Peter Chetwynd"
+date: "2026-03-16"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, fig.width=9, fig.height=6)
+library(tidyverse)
+library(assertthat)
+```
+
+## Functions 
+
+``` {r}
+# Define the conversion function
+fahrenheit_to_celsius <- function(temp_F) {
+# 1. The Guard: Check if the input is numeric
+if (!is.numeric(temp_F)) {
+stop("Input must be a numeric value. You provided: ", class(temp_F))
+}
+# 2. The Operation
+temp_C <- (temp_F - 32) * 5 / 9
+# 3. The Return
+return(temp_C)
+}
+# Creating a dummy tibble with Fahrenheit data
+temp_data <- tibble(
+patient_id = 1:5,
+temp_f = c(98.6, 101.2, 99.5, 103.1, 98.8)
+)
+# Using our custom function inside a pipeline
+temp_data_cleaned <- temp_data %>%
+mutate(temp_c = fahrenheit_to_celsius(temp_f))
+print(temp_data_cleaned)
+```
+## gapminder stuff
+``` {r}
+# Obtain the URL
+url <- "https://raw.githubusercontent.com/swcarpentry/r-novice-gapminder/main/episodes/data/gapminder_data.csv"
+# This is a base `R` function
+download.file(url, destfile = "raw_data/gapminder_data.csv")
+# Tidyverse replacement
+gapminder <- read_csv("raw_data/gapminder_data.csv")
+
+head(gapminder)
+
+gapminder_summary <- gapminder %>%
+  filter(year >= 1970) %>%
+  group_by(continent, year) %>%
+  summarise(
+    mean_lifeExp = mean(lifeExp),
+    total_pop = sum(as.numeric(pop)),
+    .groups = "drop"
+  )
+gapminder_summary
+
+gapminder %>%
+  group_by(continent, year) %>%
+  summarise(mean_lifeExp = mean(lifeExp), .groups = "drop") %>%
+  ggplot(aes(x = year, y = mean_lifeExp, color = continent)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 10) +
+  labs(
+    title = "Life Expectancy Growth by Continent",
+    x = "Year",
+    y = "Average Life Expectancy (Years)",
+    color = "Continent"
+    ) +
+  theme_minimal()
+  
+# highs and lows
+
+top_countries <- gapminder %>% 
+  filter(year == 2007) %>% 
+  group_by(continent) %>% 
+  slice_max(order_by = lifeExp, n=1)
+
+bottom_countries <- gapminder %>% 
+  filter(year==2007) %>% 
+  group_by(continent) %>% 
+  slice_min(order_by = lifeExp, n=1)
+
+extremes <- bind_rows(
+  top_countries %>% mutate(status="Highest"),
+  bottom_countries %>%  mutate(status="Lowest")
+) %>% 
+  arrange(continent, desc(lifeExp))
+
+print(extremes)
+
+extremes_wide <- extremes %>% 
+  select(continent, country, lifeExp, status) %>% 
+  pivot_wider(names_from = status, values_from = c(country, lifeExp))
+
+print(extremes_wide)
+
+
+ggplot(extremes_wide) +
+  geom_segment(aes(x=lifeExp_Lowest, xend = lifeExp_Highest, y = continent, yend = continent), color = "grey", linewidth = 1.5) +
+  geom_point(aes(x = lifeExp_Lowest, y = continent), color = "firebrick", size =3) +
+  geom_point(aes(x = lifeExp_Highest, y = continent), color = "seagreen", size = 3) +
+  labs(title = "2007 Life Expectancy Gap", subtitle = "highest in green, lowest in red", x = "life expectancy in years", y = "") +
+  theme_minimal()
+
+library(glue)
+
+plot_life_gap <- function(data, target_year) {
+  # 1. Filter and Find Extremes
+  extremes <- data %>%
+    filter(year == target_year) %>%
+    group_by(continent) %>%
+    # Get both the max and min in one go
+    filter(lifeExp == max(lifeExp) | lifeExp == min(lifeExp)) %>%
+    mutate(status = if_else(lifeExp == max(lifeExp), "Highest", "Lowest")) %>%
+    ungroup()
+  # 2. Reshape for the plot
+  extremes_wide <- extremes %>%
+    select(continent, country, lifeExp, status) %>%
+    pivot_wider(names_from = status, values_from = c(country, lifeExp))
+  # 3. Build the Plot
+  ggplot(extremes_wide) +
+    geom_segment(aes(x = lifeExp_Lowest, xend = lifeExp_Highest, y = continent, yend = continent), color = "grey80", linewidth = 2) +
+    geom_point(aes(x = lifeExp_Lowest, y = continent, color = "Lowest"), size = 4) +
+    geom_point(aes(x = lifeExp_Highest, y = continent, color = "Highest"), size = 4) +
+    scale_color_manual(values = c("Highest" = "seagreen", "Lowest" = "firebrick")) +
+    labs(title = glue("Life Expectancy Disparity in {target_year}"), subtitle = "Distance between the healthiest and least healthy countries per continent", x = "Age", y = "", color = "Rank" ) +
+    theme_minimal()
+}
+
+plot_life_gap(gapminder, 1952)
+
+# Create a list of all unique years
+all_years <- unique(gapminder$year)
+# Walk through the years and save
+walk(all_years, ~ {
+p <- plot_life_gap(gapminder, .x)
+ggsave(glue("results/gapminder_plots/gap_analysis_{.x}.png"), plot = p, width = 8, height = 5)
+message("Saved plot for year: ", .x)
+})
+
+library(broom)
+
+model_world <- lm(lifeExp ~ year, data = gapminder)
+
+lm_output <- tidy(model_world)
+
+print(lm_output)
+print(model_world)
+
+future_year <-  tibble(year=2050)
+
+prediction <-  augment(model_world, newdata = future_year)
+
+print(prediction)
+
+
+
+continent_models <- gapminder %>%
+  group_by(continent) %>%
+  nest() %>% # Creates a 'list-column' of data for each continent
+  mutate(
+    model = map(data, ~lm(lifeExp ~ year, data = .x)), prediction_2050 = map_dbl(model, ~predict(.x, newdata = tibble(year = 2050)))
+    )
+print(continent_models)
+
+print(continent_models %>% select(continent, prediction_2050))
+
+ggplot(gapminder, aes(x = year, y = lifeExp, color = continent, fill = continent)) +
+  geom_point(alpha = 0.2) +
+  geom_smooth(method = "lm", fullrange = TRUE, se = TRUE) + # fullrange extends the line
+  xlim(1952, 2050) +
+  labs(title = "Life Expectancy Forecast to 2050", subtitle = "Linear projections based on 1952-2007 trends", x = "Year", y = "Life Expectancy") +
+  theme_minimal()
+
+## `geom_smooth()` using formula = 'y ~ x'
+
+```

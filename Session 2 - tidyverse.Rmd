@@ -1,0 +1,137 @@
+---
+title: "Session 2 - tidyverse"
+author: "Peter Chetwynd"
+date: "2026-03-16"
+output: html_document
+---
+
+<!-- Initial bit that was there first -->
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## libraries
+
+```{r, warning=FALSE, message=FALSE}
+library(tidyverse)
+library(assertthat)
+```
+
+## build tibble
+
+```{r}
+cats <- tibble(
+  coat = c('calico', 'black', 'tabby'),
+  weight = c(2.1, 5.0, 3.2),
+  likes_catnip = c(1,0,1)
+)
+
+dir.create("data", showWarnings = FALSE, recursive = TRUE)
+write_csv(cats, file = 'data/feline-data.csv')
+cats <- read_csv(file = 'data/feline-data.csv')
+```
+
+```{r}
+cats %>%
+  filter(weight>3)
+cats %>%
+  select(coat, weight)
+cats <- cats %>%
+  mutate(weight_g = weight *1000)
+cats
+
+cats %>%
+  summarise(mean_weight = mean(weight))
+
+cats %>% 
+  filter(likes_catnip==1) %>% 
+  summarise(avg_weight_catnip_lovers = mean(weight))
+
+cats <- cats %>% 
+  add_row(coat = 'ginger', weight = 4.5, likes_catnip = NA)
+cats
+cats %>% 
+  filter(!is.na(likes_catnip))
+cats <- cats %>% 
+  replace_na(list(likes_catnip = 0))
+cats <- cats %>% 
+  mutate(weight = as.numeric(weight))
+
+cats <- cats %>% 
+  mutate(likes_catnip = if_else(likes_catnip==1, 'Yes', 'No'))
+
+# owners table
+owners <- tibble(
+  coat = c('calico', 'black', 'tabby', 'siamese'),
+  owner_name = c('Alice', 'Bob', 'Charlie', 'Daisy')
+  )
+
+cats_with_owners <- cats %>% 
+  left_join(owners, by = 'coat')
+
+cats_with_owners
+
+# ggplot section
+
+ggplot(data = cats, aes(x=coat, y=weight, fill=coat)) +
+  geom_col() +
+  labs(
+    title = "Weight of Cats by Coat Pattern",
+    x = "Coat type",
+    y = "Weight (kg)",
+    fill = "Coat Colour"
+  ) +
+  theme_minimal()
+
+ggplot(data = cats, aes(x = coat, y = weight, color = likes_catnip)) +
+  geom_point(size = 5) +
+  theme_light()
+
+cats %>% 
+  filter(weight > 2.5) %>% 
+  ggplot(aes(x=coat, y=weight)) +
+  geom_col(fill = "steelblue")
+
+
+# big cats
+
+set.seed(123)
+
+big_cats <- tibble(
+  id = 1:100,
+  coat = sample(c('calico', 'black', 'tabby'), 100, replace = TRUE),
+  weight = round(runif(100, min = 2.0, max = 6.0), 1),
+  likes_catnip = sample(c('Yes', 'No'), 100, replace=TRUE)
+)
+
+big_cats
+
+cat_summary <- big_cats %>% 
+  filter(weight > 2.5) %>% 
+  group_by(coat) %>% 
+  summarise(
+    avg_weight = mean(weight),
+    count = n()
+    ) %>% 
+  arrange(desc(avg_weight))
+
+cat_summary
+
+ggplot(big_cats, aes(x=coat, y=weight, fill=coat))+
+  geom_boxplot(alpha = 0.7) + # transparency setting
+  geom_jitter(width = 0.1) + # adds indiv points
+  theme_minimal() +
+  labs(title = "Weight Distribution by Coat", fill = "Coat colour")
+
+
+summary_table <- big_cats %>% 
+  group_by(coat, likes_catnip) %>% 
+  summarise(
+    avg_weight = mean(weight, na.rm = TRUE),
+    cat_count = n(),
+    .groups = "drop_last"
+  )
+
+summary_table
+```
